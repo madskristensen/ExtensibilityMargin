@@ -1,8 +1,13 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 using ExtensibilityMargin;
+using Microsoft.VisualStudio.PlatformUI;
+using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.VisualStudio.Text.Classification;
 using Microsoft.VisualStudio.Text.Editor;
@@ -63,6 +68,88 @@ namespace ExtensibilityMargin.Tests
             view.Raise(v => v.Closed += null, EventArgs.Empty);
 
             Assert.ThrowsExactly<ObjectDisposedException>(() => _ = margin.VisualElement);
+        }
+
+        [STATestMethod]
+        public void MarginTextTracksEnvironmentFontAndToolWindowTextColor()
+        {
+            var font = new FontFamily("Segoe UI");
+            var updatedFont = new FontFamily("Arial");
+            var foreground = new SolidColorBrush(Colors.DarkBlue);
+            var updatedForeground = new SolidColorBrush(Colors.DarkRed);
+            var parent = new Grid();
+            parent.Resources[VsFonts.EnvironmentFontFamilyKey] = font;
+            parent.Resources[VsFonts.EnvironmentFontSizeKey] = 12.0;
+            parent.Resources[EnvironmentColors.ToolWindowTextBrushKey] = foreground;
+            var control = new TextControl("Content type", "CSharp");
+            parent.Children.Add(control);
+            parent.Measure(new Size(400, 40));
+            parent.Arrange(new Rect(0, 0, 400, 40));
+
+            Assert.AreEqual(font, control.FontFamily);
+            Assert.AreEqual(12.0, control.FontSize);
+            Assert.AreSame(foreground, control.Foreground);
+            Assert.AreSame(foreground, ((TextBlock)control.Content).Foreground);
+            Assert.AreEqual(TextFormattingMode.Display, TextOptions.GetTextFormattingMode(control));
+
+            parent.Resources[VsFonts.EnvironmentFontFamilyKey] = updatedFont;
+            parent.Resources[VsFonts.EnvironmentFontSizeKey] = 14.0;
+            parent.Resources[EnvironmentColors.ToolWindowTextBrushKey] = updatedForeground;
+
+            Assert.AreEqual(updatedFont, control.FontFamily);
+            Assert.AreEqual(14.0, control.FontSize);
+            Assert.AreSame(updatedForeground, control.Foreground);
+            Assert.AreSame(updatedForeground, ((TextBlock)control.Content).Foreground);
+        }
+
+        [STATestMethod]
+        public void MarginHoverMatchesNativeMarginStyle()
+        {
+            var control = new TextControl("Content type", "Markdown");
+            control.ApplyTemplate();
+
+            var border = control.Template.FindName("Border", control) as Border;
+            Assert.IsNotNull(border);
+            Assert.AreEqual(new CornerRadius(4), border.CornerRadius);
+            Assert.AreEqual(new Thickness(0), border.Margin);
+            Assert.AreEqual(new Thickness(4, 2, 4, 2), border.Padding);
+
+            var mouseOver = control.Template.Triggers.OfType<Trigger>()
+                .Single(trigger => trigger.Property == UIElement.IsMouseOverProperty);
+            var backgroundSetter = mouseOver.Setters.OfType<Setter>()
+                .Single(setter => setter.TargetName == "Border" && setter.Property == Border.BackgroundProperty);
+            var foregroundSetter = mouseOver.Setters.OfType<Setter>()
+                .Single(setter => setter.TargetName == "ContentPresenter" && setter.Property == TextElement.ForegroundProperty);
+
+            Assert.AreEqual(EnvironmentColors.CommandBarMouseOverBackgroundGradientBrushKey,
+                ((DynamicResourceExtension)backgroundSetter.Value).ResourceKey);
+            Assert.AreEqual(EnvironmentColors.CommandBarTextHoverBrushKey,
+                ((DynamicResourceExtension)foregroundSetter.Value).ResourceKey);
+        }
+
+        [STATestMethod]
+        public void MarginTextAlignsWithCenteredNativeStyleText()
+        {
+            var parent = new Grid();
+            parent.ColumnDefinitions.Add(new ColumnDefinition());
+            parent.ColumnDefinitions.Add(new ColumnDefinition());
+            var font = new FontFamily("Segoe UI");
+            parent.Resources[VsFonts.EnvironmentFontFamilyKey] = font;
+            parent.Resources[VsFonts.EnvironmentFontSizeKey] = 12.0;
+            var control = new TextControl("Content type", "Markdown");
+            var nativeText = new TextBlock { Text = "Ln: 622", FontFamily = font, FontSize = 12.0 };
+            TextOptions.SetTextFormattingMode(nativeText, TextFormattingMode.Display);
+            var nativeLabel = new Label { Content = nativeText, Padding = new Thickness(4, 2, 4, 2), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(nativeLabel, 1);
+            parent.Children.Add(control);
+            parent.Children.Add(nativeLabel);
+            parent.Measure(new Size(400, 24));
+            parent.Arrange(new Rect(0, 0, 400, 24));
+
+            var marginText = (TextBlock)control.Content;
+            double marginTop = marginText.TransformToAncestor(parent).Transform(new Point()).Y;
+            double nativeTop = nativeText.TransformToAncestor(parent).Transform(new Point()).Y;
+            Assert.AreEqual(nativeTop, marginTop, 0.1);
         }
 
         [STATestMethod]

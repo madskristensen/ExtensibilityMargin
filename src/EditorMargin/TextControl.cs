@@ -27,15 +27,19 @@ namespace ExtensibilityMargin
             };
             _copyTimer.Tick += (sender, e) => ResetCopyConfirmation();
             VerticalAlignment = VerticalAlignment.Center;
-            Padding = new Thickness(4, 0, 8, 0);
+            Padding = new Thickness(4, 2, 4, 2);
             BorderThickness = new Thickness(0);
-            Background = Brushes.Transparent;
             MinWidth = 0;
             MinHeight = 0;
             MaxWidth = 180;
             FontWeight = FontWeights.Normal;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             SetResourceReference(StyleProperty, VsResourceKeys.ButtonStyleKey);
-            SetResourceReference(ForegroundProperty, EnvironmentColors.CommandBarTextActiveBrushKey);
+            SetResourceReference(BackgroundProperty, EnvironmentColors.ScrollBarBackgroundBrushKey);
+            SetResourceReference(FontFamilyProperty, VsFonts.EnvironmentFontFamilyKey);
+            SetResourceReference(FontSizeProperty, VsFonts.EnvironmentFontSizeKey);
+            SetResourceReference(ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
+            Template = CreateTemplate();
 
             _text = new TextBlock
             {
@@ -45,6 +49,36 @@ namespace ExtensibilityMargin
             Content = _text;
             Value = value;
             AutomationProperties.SetHelpText(this, "Copy editor diagnostics without document text.");
+        }
+
+        private static ControlTemplate CreateTemplate()
+        {
+            var border = new FrameworkElementFactory(typeof(Border), "Border");
+            border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+            border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(BorderThicknessProperty));
+            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+            border.SetValue(Border.MarginProperty, new Thickness(0));
+            border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
+
+            var contentPresenter = new FrameworkElementFactory(typeof(ContentPresenter), "ContentPresenter");
+            contentPresenter.SetValue(ContentPresenter.ContentProperty, new TemplateBindingExtension(ContentProperty));
+            contentPresenter.SetValue(ContentPresenter.ContentTemplateProperty, new TemplateBindingExtension(ContentTemplateProperty));
+            contentPresenter.SetValue(ContentPresenter.ContentTemplateSelectorProperty, new TemplateBindingExtension(ContentTemplateSelectorProperty));
+            contentPresenter.SetValue(ContentPresenter.ContentStringFormatProperty, new TemplateBindingExtension(ContentStringFormatProperty));
+            contentPresenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            contentPresenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            border.AppendChild(contentPresenter);
+
+            var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+            var mouseOver = new Trigger { Property = IsMouseOverProperty, Value = true };
+            mouseOver.Setters.Add(new Setter(Border.BackgroundProperty,
+                new DynamicResourceExtension(EnvironmentColors.CommandBarMouseOverBackgroundGradientBrushKey), "Border"));
+            mouseOver.Setters.Add(new Setter(Border.BorderBrushProperty,
+                new DynamicResourceExtension(EnvironmentColors.CommandBarHoverOverSelectedIconBorderBrushKey), "Border"));
+            mouseOver.Setters.Add(new Setter(TextElement.ForegroundProperty,
+                new DynamicResourceExtension(EnvironmentColors.CommandBarTextHoverBrushKey), "ContentPresenter"));
+            template.Triggers.Add(mouseOver);
+            return template;
         }
 
         public string Value
